@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>WebSocket STOMP Chat</title>
+    <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1/dist/sockjs.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/stompjs@2/lib/stomp.min.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 20px;
+        }
+        #chat {
+            width: 400px;
+            height: 300px;
+            border: 1px solid #ccc;
+            overflow-y: scroll;
+            padding: 10px;
+            margin-bottom: 10px;
+        }
+        #messageInput {
+            width: 300px;
+            padding: 5px;
+        }
+        button {
+            padding: 5px 10px;
+        }
+    </style>
+</head>
+<body>
+    <h1>WebSocket STOMP Chat</h1>
+    
+    <div>
+        <label for="username">Username:</label>
+        <input type="text" id="username" placeholder="Enter your username">
+        <button id="connect">Connect</button>
+        <button id="disconnect" disabled>Disconnect</button>
+    </div>
+    
+    <div id="chat"></div>
+    
+    <div>
+        <input type="text" id="messageInput" placeholder="Type your message..." disabled>
+        <button id="sendButton" disabled>Send</button>
+    </div>
+
+    <script type="text/javascript">
+        var stompClient = null;
+        var username = null;
+
+        // 连接按钮事件
+        document.getElementById('connect').addEventListener('click', connect);
+        // 断开连接按钮事件
+        document.getElementById('disconnect').addEventListener('click', disconnect);
+        // 发送消息按钮事件
+        document.getElementById('sendButton').addEventListener('click', sendMessage);
+        // 回车发送消息
+        document.getElementById('messageInput').addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                sendMessage();
+            }
+        });
+
+        function connect() {
+            username = document.getElementById('username').value.trim();
+            
+            if(username) {
+                var socket = new SockJS('/stomp-ws');
+                stompClient = Stomp.over(socket);
+                
+                stompClient.connect({}, function(frame) {
+                    console.log('Connected: ' + frame);
+                    document.getElementById('chat').innerHTML += '<p>Connected to WebSocket server</p>';
+                    
+                    // 订阅公共聊天频道
+                    stompClient.subscribe('/topic/public', function(messageOutput) {
+                        showMessage(JSON.parse(messageOutput.body));
+                    });
+                    
+                    // 通知用户加入
+                    stompClient.send("/app/chat.addUser", {}, JSON.stringify({
+                        sender: username,
+                        type: 'JOIN'
+                    }));
+                    
+                    // 更新UI状态
+                    document.getElementById('connect').disabled = true;
+                    document.getElementById('disconnect').disabled = false;
+                    document.getElementById('messageInput').disabled = false;
+                    document.getElementById('sendButton').disabled = false;
+                });
+            } else {
+                alert('Please enter a username');
+            }
+        }
+
+        function disconnect() {
+            if(stompClient !== null) {
+                // 通知用户离开
+                stompClient.send("/app/chat.addUser", {}, JSON.stringify({
+                    sender: username,
+                    type: 'LEAVE'
+                }));
+                
+                stompClient.disconnect();
+            }
+            
+            document.getElementById('chat').innerHTML += '<p>Disconnected</p>';
+            
+            // 更新UI状态
+            document.getElementById('connect').disabled = false;
+            document.getElementById('disconnect').disabled = true;
+            document.getElementById('messageInput').disabled = true;
+            document.getElementById('sendButton').disabled = true;
+            
+            console.log("Disconnected");
+        }
+
+        function sendMessage() {
+            var messageContent = document.getElementById('messageInput').value.trim();
+            if(messageContent && stompClient) {
+                var chatMessage = {
+                    sender: username,
+                    content: messageContent,
+                    type: 'CHAT'
+                };
+                stompClient.send("/app/chat.sendMessage", {}, JSON.stringify(chatMessage));
+                document.getElementById('messageInput').value = '';
+            }
+        }
+
+        function showMessage(message) {
+            var chatDiv = document.getElementById('chat');
+            var messageElement = document.createElement('p');
+            
+            switch(message.type) {
+                case 'JOIN':
+                    messageElement.innerHTML = '<i>' + message.sender + ' joined!</i>';
+                    break;
+                case 'LEAVE':
+                    messageElement.innerHTML = '<i>' + message.sender + ' left!</i>';
+                    break;
+                case 'CHAT':
+                    messageElement.innerHTML = '<strong>' + message.sender + ':</strong> ' + message.content;
+                    break;
+            }
+            
+            chatDiv.appendChild(messageElement);
+            chatDiv.scrollTop = chatDiv.scrollHeight;
+        }
+    </script>
+</body>
+</html>
